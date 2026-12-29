@@ -1,14 +1,17 @@
-import os, json, base64, sys, httpx
+import os, json, base64, sys, re, httpx
 
-TOKEN = os.environ["GITHUB_TOKEN"]
-REPO = os.environ["REPO"]
-ISSUE = os.environ["ISSUE_NUMBER"]
-TASK = (
-    os.environ.get("COMMENT_BODY")
-    or (os.environ.get("ISSUE_TITLE", "") + "\n" + os.environ.get("ISSUE_BODY", ""))
+TOKEN = os.environ.get("GITHUB_TOKEN", "")
+REPO = os.environ.get("REPO", "")
+ISSUE = os.environ.get("ISSUE_NUMBER", "")
+COMMENT = (os.environ.get("COMMENT_BODY") or "").strip()
+ISSUE_FULL = (
+    os.environ.get("ISSUE_TITLE", "") + "\n" + os.environ.get("ISSUE_BODY", "")
 ).strip()
-if not TASK:
-    sys.exit(0)
+
+if not COMMENT or COMMENT.lower() in ("retry", "重試", "再試"):
+    TASK = ISSUE_FULL or "幫我做一個收費遊戲"
+else:
+    TASK = COMMENT
 
 API = "https://api.github.com"
 H = {
@@ -18,8 +21,7 @@ H = {
 }
 OWNER, NAME = REPO.split("/")
 
-
-def put(path, text, msg):
+def put(path, text, msg="update"):
     url = f"{API}/repos/{REPO}/contents/{path}"
     sha = None
     r = httpx.get(url, headers=H, timeout=30)
@@ -33,15 +35,14 @@ def put(path, text, msg):
         body["sha"] = sha
     r = httpx.put(url, headers=H, json=body, timeout=30)
     r.raise_for_status()
+    print(f"PUT OK: {path} ({len(text)} chars)", flush=True)
     return f"OK {path}"
-
 
 def read(path):
     r = httpx.get(f"{API}/repos/{REPO}/contents/{path}", headers=H, timeout=30)
     if r.status_code != 200:
         return f"ERR {r.status_code}"
     return base64.b64decode(r.json()["content"]).decode("utf-8", "ignore")
-
 
 def comment(text):
     r = httpx.post(
@@ -51,8 +52,8 @@ def comment(text):
         timeout=30,
     )
     r.raise_for_status()
+    print("COMMENT OK", flush=True)
     return "OK"
-
 
 def list_files(dir=""):
     r = httpx.get(
@@ -65,127 +66,94 @@ def list_files(dir=""):
         return "\n".join(x["path"] for x in d)
     return d.get("path", "")
 
-
-tools = {
-    "put": put,
-    "read": read,
-    "comment": comment,
-    "list_files": list_files,
-}
+tools = {"put": put, "read": read, "comment": comment, "list_files": list_files}
 
 schema = [
-    {
-        "type": "function",
-        "function": {
-            "name": "put",
-            "description": "寫入檔案並commit",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string"},
-                    "text": {"type": "string"},
-                    "msg": {"type": "string"},
-                },
-                "required": ["path", "text", "msg"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read",
-            "description": "讀取檔案",
-            "parameters": {
-                "type": "object",
-                "properties": {"path": {"type": "string"}},
-                "required": ["path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "comment",
-            "description": "回覆issue",
-            "parameters": {
-                "type": "object",
-                "properties": {"text": {"type": "string"}},
-                "required": ["text"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_files",
-            "description": "列出檔案",
-            "parameters": {
-                "type": "object",
-                "properties": {"dir": {"type": "string"}},
-            },
-        },
-    },
+    {"type":"function","function":{"name":"put","description":"寫入檔案並commit","parameters":{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"},"msg":{"type":"string"}},"required":["path","text","msg"]}}},
+    {"type":"function","function":{"name":"read","description":"讀取檔案","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
+    {"type":"function","function":{"name":"comment","description":"回覆issue","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
+    {"type":"function","function":{"name":"list_files","description":"列出檔案","parameters":{"type":"object","properties":{"dir":{"type":"string"}}}}}
 ]
 
-system = f"""你係自主AI工程師，倉庫係{REPO}。
+system = f"""你係自主AI工程師，倉庫係 {REPO}。
 規則：
-1. 直接呼叫put寫入檔案到 docs/ 目錄，唔好只講計劃。
+1. 直接呼叫 put 寫入檔案到 docs/ 目錄，唔好只講計劃。
 2. 收款圖已放 docs/pay.jpg，遊戲引用 ./pay.jpg，價錢 HK$9.90，解鎖碼 GAME888，免費玩3局後彈付費牆。
-3. 寫完必須呼叫comment回覆：
+3. 寫完必須呼叫 comment 回覆：
    網址 https://{OWNER}.github.io/{NAME}/
    簡短使用說明
    提醒等1-2分鐘部署
 4. 用繁體中文。
-5. 做到啲咩就寫，做唔到嘅（登入/收款）如實講。"""
+5. 只寫 docs/index.html (單檔自包含 HTML 遊戲，Canvas 打磚塊，手機觸控可玩，深色主題)。
+"""
 
-
-def call_llm(msgs):
+def call_github_models(msgs):
     url = "https://models.github.ai/inference/chat/completions"
     headers = {
         "Authorization": f"Bearer {TOKEN}",
         "Content-Type": "application/json",
-        "Accept": "application/json",
     }
-    models = ["openai/gpt-4o-mini", "openai/gpt-4.1-mini"]
-    last_err = ""
-    for model in models:
-        payload = {
-            "model": model,
-            "messages": msgs,
-            "tools": schema,
-            "temperature": 0.3,
-        }
-        r = httpx.post(url, headers=headers, json=payload, timeout=60)
+    for model in ["openai/gpt-4o-mini", "openai/gpt-4.1-mini"]:
+        payload = {"model": model, "messages": msgs, "tools": schema, "temperature": 0.3}
+        try:
+            r = httpx.post(url, headers=headers, json=payload, timeout=60)
+            print(f"GH Models {model}: status={r.status_code}", flush=True)
+            if r.status_code == 200:
+                data = r.json()
+                if "choices" in data and data["choices"]:
+                    return data["choices"][0]["message"]
+            print("GH Models err:", r.text[:300], flush=True)
+        except Exception as e:
+            print("GH Models exception:", e, flush=True)
+    return None
+
+def fallback_pollinations(task):
+    prompt = f"""你係網頁遊戲工程師。請完成以下任務：
+{task}
+
+要求：
+- 輸出一個完整 HTML 檔案，路徑 docs/index.html
+- 單檔自包含 HTML+CSS+JS
+- 打磚塊遊戲，Canvas，支援手機觸控同鍵盤左右
+- 免費玩3局，之後顯示付費牆：圖片 ./pay.jpg、價錢 HK$9.90、解鎖碼 GAME888，輸入正確解鎖碼 localStorage 永久解鎖
+- 深色主題，繁體中文
+
+嚴格用以下格式輸出，唔好有其他字：
+===FILE:docs/index.html===
+(HTML完整代碼)
+===END===
+"""
+    try:
+        r = httpx.post(
+            "https://text.pollinations.ai/openai",
+            json={"model": "openai", "messages": [{"role": "user", "content": prompt}], "temperature": 0.3},
+            timeout=90,
+        )
+        print(f"Pollinations status={r.status_code}", flush=True)
         if r.status_code == 200:
-            data = r.json()
-            if "choices" in data:
-                return data["choices"][0]["message"]
-            last_err = f"no choices: {str(data)[:500]}"
-        else:
-            last_err = f"{r.status_code}: {r.text[:500]}"
-    raise RuntimeError(last_err)
+            return r.json()["choices"][0]["message"]["content"]
+        print("Pollinations err:", r.text[:300], flush=True)
+    except Exception as e:
+        print("Pollinations exception:", e, flush=True)
+    return None
 
-
+# 先試 GitHub Models 工具調用
 msgs = [
     {"role": "system", "content": system},
     {"role": "user", "content": TASK},
 ]
-
-for _ in range(15):
-    try:
-        m = call_llm(msgs)
-    except Exception as e:
-        comment(f"❌ AI API 錯誤：{str(e)[:800]}")
-        sys.exit(1)
-
+used_llm = False
+for _ in range(12):
+    m = call_github_models(msgs)
+    if not m:
+        break
+    used_llm = True
     msgs.append(m)
-
     tcs = m.get("tool_calls")
     if not tcs:
         if m.get("content"):
             comment(m["content"])
         break
-
     for tc in tcs:
         name = tc["function"]["name"]
         try:
@@ -196,10 +164,20 @@ for _ in range(15):
             res = tools[name](**args)
         except Exception as e:
             res = f"ERROR: {e}"
-        msgs.append(
-            {
-                "role": "tool",
-                "tool_call_id": tc["id"],
-                "content": str(res)[:6000],
-            }
-        )
+        msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": str(res)[:6000]})
+
+# 如果 GitHub Models 唔通，用 Pollinations 自動後備
+if not used_llm:
+    print("Using Pollinations fallback...", flush=True)
+    text = fallback_pollinations(TASK)
+    if not text:
+        comment("❌ 兩個 AI API 都連唔到，請遲啲再試。")
+        sys.exit(1)
+    m = re.search(r"===FILE:(.*?)===\s*(.*?)\s*===END===", text, re.S)
+    if not m:
+        comment(f"❌ 解析失敗：\n{text[:500]}")
+        sys.exit(1)
+    path = m.group(1).strip()
+    content = m.group(2).strip()
+    put(path, content, "agent: create game")
+    comment(f"✅ 完成！\n網址：https://{OWNER}.github.io/{NAME}/\n解鎖碼：GAME888\n等 1-2 分鐘 Pages 部署完成就玩得。")
