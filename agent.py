@@ -27,10 +27,7 @@ def put(path, text, msg="update"):
     r = httpx.get(url, headers=H, timeout=30)
     if r.status_code == 200:
         sha = r.json().get("sha")
-    body = {
-        "message": msg,
-        "content": base64.b64encode(text.encode("utf-8")).decode(),
-    }
+    body = {"message": msg, "content": base64.b64encode(text.encode("utf-8")).decode()}
     if sha:
         body["sha"] = sha
     r = httpx.put(url, headers=H, json=body, timeout=30)
@@ -47,18 +44,14 @@ def read(path):
 def comment(text):
     r = httpx.post(
         f"{API}/repos/{REPO}/issues/{ISSUE}/comments",
-        headers=H,
-        json={"body": text},
-        timeout=30,
+        headers=H, json={"body": text}, timeout=30
     )
     r.raise_for_status()
     print("COMMENT OK", flush=True)
     return "OK"
 
 def list_files(dir=""):
-    r = httpx.get(
-        f"{API}/repos/{REPO}/contents/{dir}".rstrip("/"), headers=H, timeout=30
-    )
+    r = httpx.get(f"{API}/repos/{REPO}/contents/{dir}".rstrip("/"), headers=H, timeout=30)
     if r.status_code != 200:
         return "(空)"
     d = r.json()
@@ -92,17 +85,28 @@ def call_github_models(msgs):
     headers = {
         "Authorization": f"Bearer {TOKEN}",
         "Content-Type": "application/json",
+        "Accept": "application/json",
     }
     for model in ["openai/gpt-4o-mini", "openai/gpt-4.1-mini"]:
-        payload = {"model": model, "messages": msgs, "tools": schema, "temperature": 0.3}
+        payload = {"model": model, "messages": msgs, "tools": schema, "temperature": 0.3, "stream": False}
         try:
             r = httpx.post(url, headers=headers, json=payload, timeout=60)
-            print(f"GH Models {model}: status={r.status_code}", flush=True)
-            if r.status_code == 200:
+            body = r.text.strip()
+            print(f"GH Models {model}: status={r.status_code}, body_len={len(body)}", flush=True)
+            if r.status_code != 200:
+                print("GH Models err:", body[:300], flush=True)
+                continue
+            if not body:
+                print("GH Models empty body, skip", flush=True)
+                continue
+            try:
                 data = r.json()
-                if "choices" in data and data["choices"]:
-                    return data["choices"][0]["message"]
-            print("GH Models err:", r.text[:300], flush=True)
+            except Exception as e:
+                print(f"GH Models JSON decode error: {e}, body={body[:300]}", flush=True)
+                continue
+            if data.get("choices"):
+                return data["choices"][0]["message"]
+            print("GH Models no choices:", str(data)[:300], flush=True)
         except Exception as e:
             print("GH Models exception:", e, flush=True)
     return None
@@ -123,21 +127,22 @@ def fallback_pollinations(task):
 (HTML完整代碼)
 ===END===
 """
+    url = "https://gen.pollinations.ai/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
+    payload = {"model": "openai/gpt-oss-20b", "messages": [{"role": "user", "content": prompt}], "temperature": 0.3, "stream": False}
     try:
-        r = httpx.post(
-            "https://text.pollinations.ai/openai",
-            json={"model": "openai", "messages": [{"role": "user", "content": prompt}], "temperature": 0.3},
-            timeout=90,
-        )
-        print(f"Pollinations status={r.status_code}", flush=True)
-        if r.status_code == 200:
-            return r.json()["choices"][0]["message"]["content"]
-        print("Pollinations err:", r.text[:300], flush=True)
+        r = httpx.post(url, headers=headers, json=payload, timeout=90)
+        body = r.text.strip()
+        print(f"Pollinations status={r.status_code}, body_len={len(body)}", flush=True)
+        if r.status_code != 200 or not body:
+            print("Pollinations err:", body[:300], flush=True)
+            return None
+        data = r.json()
+        return data["choices"][0]["message"]["content"]
     except Exception as e:
         print("Pollinations exception:", e, flush=True)
-    return None
+        return None
 
-# 先試 GitHub Models 工具調用
 msgs = [
     {"role": "system", "content": system},
     {"role": "user", "content": TASK},
@@ -166,7 +171,6 @@ for _ in range(12):
             res = f"ERROR: {e}"
         msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": str(res)[:6000]})
 
-# 如果 GitHub Models 唔通，用 Pollinations 自動後備
 if not used_llm:
     print("Using Pollinations fallback...", flush=True)
     text = fallback_pollinations(TASK)
