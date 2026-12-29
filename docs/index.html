@@ -1,232 +1,153 @@
 <!DOCTYPE html>
 <html lang="zh-HK">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>磚塊大師 - 收費版</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{background:#0d1117;color:#e6edf3;font-family:system-ui,-apple-system,sans-serif;
-     display:flex;align-items:center;justify-content:center;min-height:100vh;padding:12px}
-#wrap{position:relative;width:min(800px,96vw)}
-canvas{background:#161b22;border-radius:12px;display:block;width:100%;height:auto;
-       box-shadow:0 12px 48px rgba(0,0,0,.6);touch-action:none}
-#hud{position:absolute;top:10px;left:14px;font-size:12px;color:#8b949e;
-     pointer-events:none;text-shadow:0 1px 2px #000}
-#overlay{position:absolute;inset:0;background:rgba(13,17,23,.96);border-radius:12px;
-         display:none;flex-direction:column;align-items:center;justify-content:center;
-         text-align:center;padding:20px;gap:10px;overflow:auto}
-#overlay.show{display:flex}
-#overlay h2{font-size:22px}
-#overlay p{color:#8b949e;font-size:13px;line-height:1.6;max-width:340px}
-#overlay b{color:#e6edf3}
-.btn{background:#238636;color:#fff;border:none;padding:11px 26px;border-radius:8px;
-     font-size:15px;font-weight:600;cursor:pointer}
-.btn:active{transform:scale(.97)}
-.btn.alt{background:#30363d}
-.qr{width:190px;height:190px;object-fit:contain;background:#fff;border-radius:10px;padding:6px}
-#code{width:190px;padding:10px;border-radius:8px;border:1px solid #30363d;
-      background:#0d1117;color:#e6edf3;text-align:center;font-size:16px;
-      letter-spacing:2px;text-transform:uppercase}
-#msg{font-size:13px;color:#f85149;min-height:18px}
-.price{font-size:18px;font-weight:700;color:#3fb950}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>簡潔計數機</title>
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f4f4f9;
+            font-family: Arial, sans-serif;
+        }
+        .calculator {
+            background-color: #fff;
+            border-radius: 10px;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 400px;
+        }
+        .display {
+            background-color: #252525;
+            color: #fff;
+            text-align: right;
+            padding: 20px;
+            font-size: 2em;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+        }
+        .buttons {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+        }
+        .button {
+            padding: 40px;
+            font-size: 1.5em;
+            border: 1px solid #ddd;
+            background-color: #f9f9f9;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        .button:hover {
+            background-color: #e0e0e0;
+        }
+        .button.operator {
+            background-color: #ff9500;
+            color: white;
+        }
+        .button.operator:hover {
+            background-color: #e68a00;
+        }
+        .button.zero {
+            grid-column: span 2;
+        }
+    </style>
 </head>
 <body>
-<div id="wrap">
-  <canvas id="c" width="800" height="600"></canvas>
-  <div id="hud"></div>
-  <div id="overlay"></div>
-</div>
-<script>
-const UNLOCK_CODE = "GAME888";
-const PAY_URL = "./pay.jpg";
-const PRICE = "HK$9.90";
-const FREE_TRIES = 3;
+    <div class="calculator">
+        <div class="display" id="display">0</div>
+        <div class="buttons">
+            <button class="button" onclick="clearDisplay()">C</button>
+            <button class="button" onclick="deleteLast()">DEL</button>
+            <button class="button operator" onclick="appendOperator('%')">%</button>
+            <button class="button operator" onclick="appendOperator('/')">/</button>
+            <button class="button" onclick="appendNumber('7')">7</button>
+            <button class="button" onclick="appendNumber('8')">8</button>
+            <button class="button" onclick="appendNumber('9')">9</button>
+            <button class="button operator" onclick="appendOperator('*')">*</button>
+            <button class="button" onclick="appendNumber('4')">4</button>
+            <button class="button" onclick="appendNumber('5')">5</button>
+            <button class="button" onclick="appendNumber('6')">6</button>
+            <button class="button operator" onclick="appendOperator('-')">-</button>
+            <button class="button" onclick="appendNumber('1')">1</button>
+            <button class="button" onclick="appendNumber('2')">2</button>
+            <button class="button" onclick="appendNumber('3')">3</button>
+            <button class="button operator" onclick="appendOperator('+')">+</button>
+            <button class="button zero" onclick="appendNumber('0')">0</button>
+            <button class="button" onclick="appendNumber('.')">.</button>
+            <button class="button operator" onclick="calculateResult()">=</button>
+        </div>
+    </div>
+    <script>
+        let currentInput = '';
+        let previousInput = '';
+        let operation = null;
 
-const c = document.getElementById('c'), ctx = c.getContext('2d');
-const W = c.width, H = c.height;
-const overlay = document.getElementById('overlay');
-const hud = document.getElementById('hud');
+        function clearDisplay() {
+            currentInput = '';
+            previousInput = '';
+            operation = null;
+            updateDisplay();
+        }
 
-const unlocked = () => localStorage.getItem('brick_unlocked') === '1';
-const getTries = () => +(localStorage.getItem('brick_tries') || 0);
-const setTries = n  => localStorage.setItem('brick_tries', n);
+        function deleteLast() {
+            currentInput = currentInput.slice(0, -1);
+            updateDisplay();
+        }
 
-let paddle, ball, bricks, score, lives, state, animId;
-const keys = { left:false, right:false };
+        function appendNumber(number) {
+            if (number === '.' && currentInput.includes('.')) return;
+            currentInput += number;
+            updateDisplay();
+        }
 
-function buildBricks() {
-  bricks = [];
-  const cols=8, rows=5, pad=8, offTop=70, offLeft=40, bh=26;
-  const bw = (W - offLeft*2 - pad*(cols-1)) / cols;
-  const colors = ['#f85149','#d29922','#3fb950','#58a6ff','#bc8cff'];
-  for (let r=0;r<rows;r++) for (let col=0;col<cols;col++) {
-    const hp = r < 2 ? 2 : 1;
-    bricks.push({x:offLeft+col*(bw+pad),y:offTop+r*(bh+pad),
-                 w:bw,h:bh,hp,maxHp:hp,color:colors[r]});
-  }
-}
-function resetBall() {
-  ball.x = paddle.x + paddle.w/2;
-  ball.y = paddle.y - ball.r - 2;
-  ball.vx = 4.5 * (Math.random()>0.5?1:-1);
-  ball.vy = -4.5;
-}
-function initGame() {
-  paddle = {w:110,h:14,x:W/2-55,y:H-40,speed:7};
-  ball = {x:W/2,y:H-70,r:8,vx:4.5,vy:-4.5};
-  score = 0; lives = 3; buildBricks(); state = 'play';
-}
-function update() {
-  if (keys.left) paddle.x -= paddle.speed;
-  if (keys.right) paddle.x += paddle.speed;
-  paddle.x = Math.max(0, Math.min(W-paddle.w, paddle.x));
-  ball.x += ball.vx; ball.y += ball.vy;
-  if (ball.x-ball.r<0){ball.x=ball.r;ball.vx*=-1;}
-  if (ball.x+ball.r>W){ball.x=W-ball.r;ball.vx*=-1;}
-  if (ball.y-ball.r<0){ball.y=ball.r;ball.vy*=-1;}
-  if (ball.y+ball.r>paddle.y && ball.y-ball.r<paddle.y+paddle.h &&
-      ball.x>paddle.x && ball.x<paddle.x+paddle.w && ball.vy>0) {
-    ball.y = paddle.y - ball.r;
-    const hit = (ball.x-(paddle.x+paddle.w/2))/(paddle.w/2);
-    const sp = Math.hypot(ball.vx,ball.vy);
-    const ang = hit*(Math.PI/3);
-    ball.vx = sp*Math.sin(ang);
-    ball.vy = -sp*Math.cos(ang);
-  }
-  for (const b of bricks) {
-    if (b.hp<=0) continue;
-    if (ball.x+ball.r>b.x && ball.x-ball.r<b.x+b.w &&
-        ball.y+ball.r>b.y && ball.y-ball.r<b.y+b.h) {
-      const ox = Math.min(ball.x+ball.r-b.x,b.x+b.w-(ball.x-ball.r));
-      const oy = Math.min(ball.y+ball.r-b.y,b.y+b.h-(ball.y-ball.r));
-      if (ox<oy) ball.vx*=-1; else ball.vy*=-1;
-      b.hp--; score+=10; break;
-    }
-  }
-  if (ball.y-ball.r>H) {
-    lives--;
-    if (lives<=0){endGame();return;}
-    resetBall();
-  }
-  if (bricks.every(b=>b.hp<=0)) {
-    ball.vx*=1.12; ball.vy*=1.12;
-    buildBricks(); resetBall();
-  }
-}
-function draw() {
-  ctx.clearRect(0,0,W,H);
-  for (const b of bricks||[]) {
-    if (b.hp<=0) continue;
-    ctx.globalAlpha = b.hp/b.maxHp*0.6+0.4;
-    ctx.fillStyle = b.color;
-    ctx.fillRect(b.x,b.y,b.w,b.h);
-  }
-  ctx.globalAlpha=1;
-  if (paddle){ctx.fillStyle='#e6edf3';ctx.fillRect(paddle.x,paddle.y,paddle.w,paddle.h);}
-  if (ball){ctx.fillStyle='#58a6ff';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,7);ctx.fill();}
-  hud.textContent = `得分 ${score||0} · 生命 ${lives??'-'} · ${unlocked()?'已解鎖':`免費剩 ${Math.max(0,FREE_TRIES-getTries())} 局`}`;
-}
-function loop() {
-  cancelAnimationFrame(animId);
-  (function frame(){
-    if (state==='play') update();
-    draw();
-    if (state==='play') animId = requestAnimationFrame(frame);
-  })();
-}
-function hideOverlay(){overlay.classList.remove('show');overlay.innerHTML='';}
-function startNewGame() {
-  if (!unlocked() && getTries()>=FREE_TRIES){showPaywall();return;}
-  if (!unlocked()) setTries(getTries()+1);
-  initGame(); hideOverlay(); loop();
-}
-function endGame() {
-  state='over';
-  overlay.classList.add('show');
-  const left = unlocked()?'∞':Math.max(0,FREE_TRIES-getTries());
-  overlay.innerHTML = `
-    <h2>遊戲結束</h2>
-    <p>得分 <b>${score}</b></p>
-    <p>${unlocked()?'已解鎖 · 無限局':`剩餘免費局數：${left}`}</p>
-    <button class="btn" id="againBtn">再來一局</button>
-    ${unlocked()?'':'<button class="btn alt" id="buyBtn">解鎖無限局</button>'}
-  `;
-  document.getElementById('againBtn').onclick = startNewGame;
-  const buy = document.getElementById('buyBtn');
-  if (buy) buy.onclick = showPaywall;
-}
-function showPaywall() {
-  state='menu';
-  overlay.classList.add('show');
-  overlay.innerHTML = `
-    <h2>🔒 免費次數用完</h2>
-    <p>免費版可玩 ${FREE_TRIES} 局。<br>付款 <span class="price">${PRICE}</span> 解鎖無限局。</p>
-    <img class="qr" src="${PAY_URL}" alt="AlipayHK 收款碼"
-      onerror="this.outerHTML='<div style=\\'padding:20px;color:#888\\'>收款碼載入失敗</div>'">
-    <p>用 AlipayHK 掃碼付款後，輸入解鎖碼：</p>
-    <input id="code" placeholder="輸入解鎖碼" maxlength="16" autocomplete="off">
-    <button class="btn" id="unlockBtn">解鎖</button>
-    <button class="btn alt" id="closeBtn">先玩到這</button>
-    <div id="msg"></div>
-  `;
-  document.getElementById('unlockBtn').onclick = () => {
-    const v = document.getElementById('code').value.trim().toUpperCase();
-    if (v === UNLOCK_CODE) {
-      localStorage.setItem('brick_unlocked','1');
-      startNewGame();
-    } else {
-      document.getElementById('msg').textContent = '解鎖碼錯誤';
-    }
-  };
-  document.getElementById('closeBtn').onclick = hideOverlay;
-}
-function showMenu() {
-  overlay.classList.add('show');
-  overlay.innerHTML = `
-    <h2>🧱 磚塊大師</h2>
-    <p>用手指左右拖動擋板，反彈小球清空所有磚塊。<br>
-       ${unlocked()?'已解鎖無限局。':`免費可玩 ${FREE_TRIES} 局。`}</p>
-    <button class="btn" id="startBtn">開始遊戲</button>
-    ${unlocked()?'':'<button class="btn alt" id="buyBtn">解鎖無限局</button>'}
-  `;
-  document.getElementById('startBtn').onclick = startNewGame;
-  const buy = document.getElementById('buyBtn');
-  if (buy) buy.onclick = showPaywall;
-}
+        function appendOperator(op) {
+            if (currentInput === '') return;
+            if (previousInput !== '') {
+                calculateResult();
+            }
+            operation = op;
+            previousInput = currentInput;
+            currentInput = '';
+        }
 
-addEventListener('keydown', e => {
-  if (e.key==='ArrowLeft') keys.left=true;
-  if (e.key==='ArrowRight') keys.right=true;
-});
-addEventListener('keyup', e => {
-  if (e.key==='ArrowLeft') keys.left=false;
-  if (e.key==='ArrowRight') keys.right=false;
-});
-function movePaddle(clientX) {
-  const r = c.getBoundingClientRect();
-  const x = (clientX - r.left) * (W / r.width);
-  if (paddle && state==='play')
-    paddle.x = Math.max(0, Math.min(W-paddle.w, x-paddle.w/2));
-}
-c.addEventListener('touchstart', e => {
-  if (state==='play') { e.preventDefault(); movePaddle(e.touches[0].clientX); }
-}, {passive:false});
-c.addEventListener('touchmove', e => {
-  if (state==='play') { e.preventDefault(); movePaddle(e.touches[0].clientX); }
-}, {passive:false});
-c.addEventListener('mousemove', e => {
-  if (state==='play') movePaddle(e.clientX);
-});
+        function calculateResult() {
+            let result;
+            const prev = parseFloat(previousInput);
+            const current = parseFloat(currentInput);
+            if (isNaN(prev) || isNaN(current)) return;
+            switch (operation) {
+                case '+':
+                    result = prev + current;
+                    break;
+                case '-':
+                    result = prev - current;
+                    break;
+                case '*':
+                    result = prev * current;
+                    break;
+                case '/':
+                    result = prev / current;
+                    break;
+                case '%':
+                    result = (prev * current) / 100;
+                    break;
+                default:
+                    return;
+            }
+            currentInput = result;
+            operation = null;
+            previousInput = '';
+            updateDisplay();
+        }
 
-if (location.search.includes('reset=1')) {
-  localStorage.removeItem('brick_unlocked');
-  localStorage.removeItem('brick_tries');
-}
-
-showMenu();
-draw();
-</script>
+        function updateDisplay() {
+            document.getElementById('display').innerText = currentInput || '0';
+        }
+    </script>
 </body>
 </html>
