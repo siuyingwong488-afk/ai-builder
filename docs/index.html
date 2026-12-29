@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-HK">
+<html lang="zh-Hans">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>簡潔計數機</title>
+    <title>簡單計算機</title>
     <style>
         body {
             display: flex;
@@ -24,8 +24,8 @@
         .display {
             background-color: #252525;
             color: #fff;
-            text-align: right;
             padding: 20px;
+            text-align: right;
             font-size: 2em;
             border-top-left-radius: 10px;
             border-top-right-radius: 10px;
@@ -63,7 +63,6 @@
         <div class="buttons">
             <button class="button" onclick="clearDisplay()">C</button>
             <button class="button" onclick="deleteLast()">DEL</button>
-            <button class="button operator" onclick="appendOperator('%')">%</button>
             <button class="button operator" onclick="appendOperator('/')">/</button>
             <button class="button" onclick="appendNumber('7')">7</button>
             <button class="button" onclick="appendNumber('8')">8</button>
@@ -85,12 +84,12 @@
     <script>
         let currentInput = '';
         let previousInput = '';
-        let operation = null;
+        let operator = null;
 
         function clearDisplay() {
             currentInput = '';
             previousInput = '';
-            operation = null;
+            operator = null;
             updateDisplay();
         }
 
@@ -110,7 +109,7 @@
             if (previousInput !== '') {
                 calculateResult();
             }
-            operation = op;
+            operator = op;
             previousInput = currentInput;
             currentInput = '';
         }
@@ -120,7 +119,7 @@
             const prev = parseFloat(previousInput);
             const current = parseFloat(currentInput);
             if (isNaN(prev) || isNaN(current)) return;
-            switch (operation) {
+            switch (operator) {
                 case '+':
                     result = prev + current;
                     break;
@@ -133,14 +132,11 @@
                 case '/':
                     result = prev / current;
                     break;
-                case '%':
-                    result = (prev * current) / 100;
-                    break;
                 default:
                     return;
             }
             currentInput = result;
-            operation = null;
+            operator = null;
             previousInput = '';
             updateDisplay();
         }
